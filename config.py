@@ -12,6 +12,7 @@ DEVICES_FILE = os.environ.get("DEVICES_FILE", os.path.join(_here, "devices.yaml"
 
 # Abfrage der Cloud-Geräte alle N Minuten (Batteriesensoren melden ohnehin nur alle paar Minuten)
 POLL_MINUTES = int(os.environ.get("POLL_MINUTES", "5"))
+LOCAL_POLL_SECONDS = int(os.environ.get("LOCAL_POLL_SECONDS", "30"))   # Geräte im LAN (mode: local)
 SYNC_EVERY_MINUTES = int(os.environ.get("SYNC_EVERY_MINUTES", "60"))   # Items erneut abgleichen
 
 # Backend schreiben: 1 = Items/States anlegen und Werte setzen, 0 = nur ins Log (z. B. beim ersten Start)

@@ -41,6 +41,7 @@ try:
     while True:
         dt.loop()
         send.loop()
+        service.loop()
         time.sleep(1)
 except KeyboardInterrupt:
     print("Interrupt.")

@@ -28,7 +28,13 @@ Beim Start und stündlich legt der Dienst Objekt, Items, Settings und States an 
 
 Bewusst nicht übernommen (nur einmal im Log): `temp_unit_convert` der Sensoren, `remind` des Qlima.
 
-✎ = `mode: write`, die App darf setzen; das Backend sendet dann `…/<state>/set`. Umgesetzt wird das mit der lokalen Steuerung.
+✎ = `mode: write`, die App darf setzen; das Backend sendet dann `…/<state>/set`, der Dienst schaltet das Gerät
+(lokal per DP, sonst über die Cloud) und liest danach sofort neu.
+
+**Lokal (`mode: local`):** Geräte am Strom im LAN über tinytuya, abgefragt alle `LOCAL_POLL_SECONDS` (Standard 30).
+In `devices.yaml` stehen `ip` und `version` (Standard 3.3). Die DP-Nummern holt der Dienst aus der Cloud
+(oder `dps` in `devices.yaml`), den `local_key` aus der `.env` (`TUYA_LOCAL_KEY_<ID>`) oder aus der Cloud.
+Viele Tuya-Geräte erlauben lokal nur **eine** Verbindung: Der alte tuya-Container muss dafür aus sein.
 
 **Settings je Item:** `tuyaId` (Geräte-ID bei Tuya) und `connection` (`cloud` | `local`).
 
@@ -74,7 +80,8 @@ Direkt auf dem Host: `./run.sh` bzw. `./run.sh tools/list_devices.py` (braucht `
 |---|---|
 | `app.py` | Start, MQTT/Influx über `Send` aus smarthome-pylib, Minutentakt |
 | `config.py` | Topic/Objekt, Abfrage-Intervall, MQTT/Influx aus der `.env` |
-| `lib_tuya_cloud.py` | Tuya-Cloud: Signatur, Token, Geräte, Status, Befehle |
+| `lib_tuya_cloud.py` | Tuya-Cloud: Signatur, Token, Geräte, Status, DP-Nummern, Befehle |
+| `lib_tuya_local.py` | Geräte im LAN (tinytuya), Befehle von Text in Tuya-Werte |
 | `lib_tuya_config.py` | `devices.yaml` laden, Topics und Schlüssel bilden |
 | `lib_tuya_types.py` | Gerätetypen: States, Tuya-Codes, Einheiten |
 | `lib_tuya_to_backend.py` | Objekt, Items, Settings und States im smarthome-backend |
