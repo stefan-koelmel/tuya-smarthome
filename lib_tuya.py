@@ -7,7 +7,7 @@ from lib_send import Send, SendData
 
 import config
 from lib_tuya_cloud import TuyaCloud, TuyaCloudError
-from lib_tuya_local import LocalDevice, LocalDeviceError, convertCommand, localKeyFromEnv, tinytuyaDevice
+from lib_tuya_local import LocalDevice, LocalDeviceError, convertCommand, tinytuyaDevice
 from lib_tuya_to_backend import ensureObject, syncItems
 
 
@@ -106,13 +106,13 @@ class TuyaService:
                     print("lokal nicht erreichbar", devId, dev["ip"], e)
 
     def localDevice(self, devId: str) -> LocalDevice:
-        """Verbindung zum Gerät, beim ersten Mal mit Schlüssel und DP-Zuordnung (.env/devices.yaml, sonst Cloud)."""
+        """Verbindung zum Gerät, beim ersten Mal mit Schlüssel (Cloud) und DP-Zuordnung (devices.yaml, sonst Cloud)."""
         if devId in self.local:
             return self.local[devId]
         dev = self.devices[devId]
-        key = localKeyFromEnv(dev) or self.cloudLocalKey(dev)
+        key = self.cloudLocalKey(dev)
         if not key:
-            raise LocalDeviceError("kein local_key (TUYA_LOCAL_KEY_%s in der .env oder Cloud)" % dev["key"].upper())
+            raise LocalDeviceError("kein local_key aus der Cloud")
         dps = dev["dps"] or (self.cloud.dps(dev["tuya_id"]) if self.cloud.configured() else {})
         if not dps:
             raise LocalDeviceError("keine DP-Zuordnung (dps in devices.yaml oder Cloud)")

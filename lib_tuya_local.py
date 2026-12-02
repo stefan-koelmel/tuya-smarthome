@@ -2,19 +2,13 @@
 
 Lokal kennt ein Gerät nur DP-Nummern ("1": True), keine Codes. Die Zuordnung Code -> DP holt der Dienst aus der
 Cloud (Schatten-Eigenschaften), abweichend oder ohne Cloud steht sie je Gerät in devices.yaml (`dps`).
-Der local_key kommt aus der .env (TUYA_LOCAL_KEY_<ID>), sonst aus der Cloud-Geräteliste.
+Den local_key holt der Dienst aus der Cloud-Geräteliste; er ändert sich, wenn das Gerät neu angelernt wird.
 
 Achtung: Viele Tuya-Geräte erlauben lokal nur eine Verbindung. Läuft noch ein anderer Dienst (alter tuya-Container,
 Home Assistant …) mit diesem Gerät, stören sie sich gegenseitig.
 """
 
-import os
 from typing import Any, Callable, Dict, Optional
-
-
-def localKeyFromEnv(dev: dict) -> str:
-    """TUYA_LOCAL_KEY_HOBBYKELLER für id hobbykeller (Bindestriche werden zu _)."""
-    return os.environ.get("TUYA_LOCAL_KEY_" + dev["key"].upper(), "")
 
 
 def tinytuyaDevice(dev: dict, localKey: str):

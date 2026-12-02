@@ -33,7 +33,9 @@ Bewusst nicht übernommen (nur einmal im Log): `temp_unit_convert` der Sensoren,
 
 **Lokal (`mode: local`):** Geräte am Strom im LAN über tinytuya, abgefragt alle `LOCAL_POLL_SECONDS` (Standard 30).
 In `devices.yaml` stehen `ip` und `version` (Standard 3.3). Die DP-Nummern holt der Dienst aus der Cloud
-(oder `dps` in `devices.yaml`), den `local_key` aus der `.env` (`TUYA_LOCAL_KEY_<ID>`) oder aus der Cloud.
+(oder `dps` in `devices.yaml`), den `local_key` aus der Cloud.
+Steuern kann jeder, der MQTT schreiben darf (App über das Backend, humidity-smarthome …). Regeln (wann ein/aus)
+gehört nicht hierher, sondern in das Plugin, das entscheidet.
 Viele Tuya-Geräte erlauben lokal nur **eine** Verbindung: Der alte tuya-Container muss dafür aus sein.
 
 **Settings je Item:** `tuyaId` (Geräte-ID bei Tuya) und `connection` (`cloud` | `local`).

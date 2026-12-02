@@ -322,15 +322,6 @@ class LocalTest(unittest.TestCase):
         self.assertEqual(len(self.made), 2)
         self.assertEqual(self.backend.states["tuya.hobbykeller.humidity"].value, "58")
 
-    def test_key_from_env(self):
-        os.environ["TUYA_LOCAL_KEY_HOBBYKELLER"] = "ausenv"
-        try:
-            self.service.local.clear()
-            self.service.localDevice("hobbykeller")
-            self.assertEqual(self.made[-1][2], "ausenv")
-        finally:
-            del os.environ["TUYA_LOCAL_KEY_HOBBYKELLER"]
-
     def test_cloud_command(self):
         devs = parseDevices(DEVICES)
         cloud = FakeCloud({"bf1": {}, "bf9": {"switch": False}})
