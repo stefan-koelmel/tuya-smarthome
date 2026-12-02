@@ -138,6 +138,11 @@ class TuyaCloud:
         items = self.request("GET", "/v1.0/devices/%s/status" % urllib.parse.quote(deviceId, safe="")) or []
         return {s["code"]: s.get("value") for s in items if "code" in s}
 
+    def dps(self, deviceId: str) -> Dict[str, str]:
+        """Zuordnung Code -> DP-Nummer (Text) für die lokale Steuerung, aus den Schatten-Eigenschaften."""
+        result = self.request("GET", "/v2.0/cloud/thing/%s/shadow/properties" % urllib.parse.quote(deviceId, safe="")) or {}
+        return {p["code"]: str(p["dp_id"]) for p in result.get("properties") or [] if "code" in p and "dp_id" in p}
+
     def command(self, deviceId: str, code: str, value: Any) -> Any:
         """Befehl über die Cloud, z. B. command(id, "switch", True). Für Geräte am Strom später lokal."""
         return self.request("POST", "/v1.0/devices/%s/commands" % urllib.parse.quote(deviceId, safe=""),

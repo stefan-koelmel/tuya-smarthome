@@ -1,10 +1,13 @@
 """Der Dienst: Geräte abfragen, Werte per MQTT/Influx senden und ins smarthome-backend schreiben."""
 
+import time
+
 from lib_backend import BackendClient, BackendError
 from lib_send import Send, SendData
 
 import config
 from lib_tuya_cloud import TuyaCloud, TuyaCloudError
+from lib_tuya_local import LocalDevice, LocalDeviceError, convertCommand, localKeyFromEnv, tinytuyaDevice
 from lib_tuya_to_backend import ensureObject, syncItems
 
 
@@ -18,8 +21,12 @@ def normalize(value, scale: float = 0):
 
 
 class TuyaService:
-    def __init__(self, devices: list, cloud: TuyaCloud, backend: BackendClient):
+    def __init__(self, devices: list, cloud: TuyaCloud, backend: BackendClient, localFactory=tinytuyaDevice):
         self.devices = {d["id"]: d for d in devices}
+        self.localFactory = localFactory
+        self.local = {}         # id -> LocalDevice, beim ersten Abfragen verbunden
+        self.localFailed = set()  # ids, deren letzter lokaler Versuch fehlschlug (nur Wechsel ins Log)
+        self.nextLocalPoll = 0.0
         self.cloud = cloud
         self.backend = backend
         self.items = {}         # id -> SmarthomeItem
@@ -39,6 +46,12 @@ class TuyaService:
             print("keine Geräte in devices.yaml")
         self.sync()
         self.poll()
+        self.pollLocal()
+
+    def loop(self) -> None:
+        """Aus der Hauptschleife, jede Sekunde: Geräte im LAN alle LOCAL_POLL_SECONDS abfragen."""
+        if time.time() >= self.nextLocalPoll:
+            self.pollLocal()
 
     def onMinute(self, *args) -> None:
         """DateTime-Callback, einmal pro Minute."""
@@ -66,13 +79,56 @@ class TuyaService:
             return
         for devId, dev in self.devices.items():
             if dev["mode"] != "cloud" or not dev["tuya_id"]:
-                continue          # lokal kommt in einem späteren Schritt
+                continue          # lokale Geräte: pollLocal
             try:
                 status = self.cloud.status(dev["tuya_id"])
             except TuyaCloudError as e:
                 print("tuya abfrage fehlgeschlagen", devId, e)
                 continue
             self.apply(devId, status)
+
+    # ------------------------------------------------------------ lokal
+
+    def pollLocal(self) -> None:
+        self.nextLocalPoll = time.time() + config.LOCAL_POLL_SECONDS
+        for devId, dev in self.devices.items():
+            if dev["mode"] != "local" or not dev["tuya_id"]:
+                continue
+            try:
+                self.apply(devId, self.localDevice(devId).status())
+                if devId in self.localFailed:
+                    self.localFailed.discard(devId)
+                    print("lokal wieder erreichbar", devId)
+            except (LocalDeviceError, TuyaCloudError, OSError, ValueError) as e:
+                self.local.pop(devId, None)        # nächstes Mal neu verbinden (Schlüssel/DPs neu holen)
+                if devId not in self.localFailed:
+                    self.localFailed.add(devId)
+                    print("lokal nicht erreichbar", devId, dev["ip"], e)
+
+    def localDevice(self, devId: str) -> LocalDevice:
+        """Verbindung zum Gerät, beim ersten Mal mit Schlüssel und DP-Zuordnung (.env/devices.yaml, sonst Cloud)."""
+        if devId in self.local:
+            return self.local[devId]
+        dev = self.devices[devId]
+        key = localKeyFromEnv(dev) or self.cloudLocalKey(dev)
+        if not key:
+            raise LocalDeviceError("kein local_key (TUYA_LOCAL_KEY_%s in der .env oder Cloud)" % dev["key"].upper())
+        dps = dev["dps"] or (self.cloud.dps(dev["tuya_id"]) if self.cloud.configured() else {})
+        if not dps:
+            raise LocalDeviceError("keine DP-Zuordnung (dps in devices.yaml oder Cloud)")
+        self.local[devId] = LocalDevice(dev, key, dps, self.localFactory)
+        print("lokal verbunden", devId, dev["ip"], "dps", dps)
+        return self.local[devId]
+
+    def cloudLocalKey(self, dev: dict) -> str:
+        if not self.cloud.configured():
+            return ""
+        for d in self.cloud.devices():
+            if d.get("id") == dev["tuya_id"]:
+                return d.get("local_key") or ""
+        return ""
+
+    # ------------------------------------------------------------ Werte
 
     def apply(self, devId: str, status: dict) -> None:
         """Tuya-Status {code: wert} auf die States des Geräts verteilen."""
@@ -107,6 +163,29 @@ class TuyaService:
 
     # ------------------------------------------------------------ Befehle
 
-    def command(self, parts: list, value) -> None:
-        """tuya/<typ>/<id>/<state>/set – kommt mit den Geräten am Strom (Entfeuchter, Steckdosen)."""
-        print("befehl noch nicht umgesetzt:", "/".join(parts), value)
+    def command(self, parts: list, value: str) -> None:
+        """tuya/<typ>/<id>/<state>/set: lokal per DP, sonst über die Cloud. Danach sofort neu lesen."""
+        devType, devId, name = parts
+        dev = self.devices.get(devId)
+        spec = dev["states"].get(name) if dev and dev["type"] == devType else None
+        if spec is None or not spec.get("code"):
+            print("befehl unbekannt:", "/".join(parts), value)
+            return
+        if spec.get("mode") != "write":
+            print("befehl abgelehnt, nur lesbar:", "/".join(parts), value)
+            return
+        try:
+            tuyaValue = convertCommand(value, spec.get("valueType"))
+            if spec.get("scale") and isinstance(tuyaValue, (int, float)):
+                tuyaValue = int(round(tuyaValue * spec["scale"]))
+            if dev["mode"] == "local":
+                self.localDevice(devId).set(spec["code"], tuyaValue)
+                print("befehl lokal", devId, spec["code"], tuyaValue)
+                self.apply(devId, self.localDevice(devId).status())
+            else:
+                self.cloud.command(dev["tuya_id"], spec["code"], tuyaValue)
+                print("befehl cloud", devId, spec["code"], tuyaValue)
+                self.apply(devId, self.cloud.status(dev["tuya_id"]))
+        except (ValueError, LocalDeviceError, TuyaCloudError, OSError) as e:
+            self.local.pop(devId, None)
+            print("befehl fehlgeschlagen", "/".join(parts), value, e)

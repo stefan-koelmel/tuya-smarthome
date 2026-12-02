@@ -162,8 +162,20 @@ class FakeSend:
 
 
 class FakeCloud:
-    def __init__(self, status):
+    def __init__(self, status, dps=None, keys=None):
         self._status = status
+        self._dps = dps or {}
+        self._keys = keys or {}
+        self.commands = []
+
+    def devices(self):
+        return [{"id": i, "local_key": k} for i, k in self._keys.items()]
+
+    def dps(self, tuyaId):
+        return dict(self._dps.get(tuyaId, {}))
+
+    def command(self, tuyaId, code, value):
+        self.commands.append((tuyaId, code, value))
 
     def configured(self):
         return True
@@ -239,6 +251,93 @@ class ServiceTest(unittest.TestCase):
         from lib_send import SendData
         self.assertEqual(SendData("tuya.soil-sensor.wiese-vorne.temperature", 1).getMqttData(),
                          {"tuya/soil-sensor/wiese-vorne/temperature": 1})
+
+
+class FakeTinyTuya:
+    """Wie tinytuya.Device: status() -> {"dps": {...}}, set_value(dp, wert)."""
+
+    def __init__(self, dps):
+        self.dps = dps
+        self.sets = []
+        self.fail = False
+
+    def status(self):
+        if self.fail:
+            return {"Error": "Network Error: Unable to Connect", "Err": "901"}
+        return {"dps": dict(self.dps)}
+
+    def set_value(self, dp, value):
+        self.sets.append((dp, value))
+        self.dps[str(dp)] = value
+        return {"dps": {str(dp): value}}
+
+
+LOCAL_DEVICES = {"devices": [
+    {"name": "Entfeuchter Hobbykeller", "id": "hobbykeller", "type": "dehumidifier", "tuya_id": "bf9",
+     "mode": "local", "ip": "172.16.30.161"},
+]}
+
+
+class LocalTest(unittest.TestCase):
+    def setUp(self):
+        self.tiny = FakeTinyTuya({"1": True, "4": 60, "6": 62, "7": 15, "101": "x"})
+        self.made = []
+
+        def factory(dev, key):
+            self.made.append((dev["ip"], dev["version"], key))
+            return self.tiny
+
+        self.cloud = FakeCloud({}, dps={"bf9": {"switch": "1", "dehumidify_set_value": "4",
+                                                "humidity_indoor": "6", "temp_indoor": "7"}},
+                               keys={"bf9": "geheim"})
+        self.backend = FakeBackend()
+        self.send = FakeSend()
+        self.service = TuyaService(parseDevices(LOCAL_DEVICES), self.cloud, self.backend, factory)
+        self.service.start(self.send, None)
+
+    def test_status(self):
+        self.assertEqual(self.made, [("172.16.30.161", "3.3", "geheim")])
+        self.assertIn(("tuya.dehumidifier.hobbykeller.power", 1), self.send.sent)
+        self.assertIn(("tuya.dehumidifier.hobbykeller.humidity", 62), self.send.sent)
+        self.assertNotIn("dp_101", str(self.send.sent))
+        self.assertEqual(self.backend.states["tuya.hobbykeller.target"].value, "60")
+
+    def test_command(self):
+        self.send.sent.clear()
+        self.service.command(["dehumidifier", "hobbykeller", "power"], "0")
+        self.service.command(["dehumidifier", "hobbykeller", "target"], "55")
+        self.service.command(["dehumidifier", "hobbykeller", "humidity"], "10")    # nur lesbar
+        self.service.command(["dehumidifier", "hobbykeller", "power"], "vielleicht")
+        self.assertEqual(self.tiny.sets, [(1, False), (4, 55)])
+        self.assertEqual(self.send.sent, [("tuya.dehumidifier.hobbykeller.power", 0),
+                                          ("tuya.dehumidifier.hobbykeller.target", 55)])
+
+    def test_reconnect(self):
+        self.tiny.fail = True
+        self.service.pollLocal()
+        self.assertNotIn("hobbykeller", self.service.local)
+        self.tiny.fail = False
+        self.tiny.dps["6"] = 58
+        self.service.pollLocal()
+        self.assertEqual(len(self.made), 2)
+        self.assertEqual(self.backend.states["tuya.hobbykeller.humidity"].value, "58")
+
+    def test_key_from_env(self):
+        os.environ["TUYA_LOCAL_KEY_HOBBYKELLER"] = "ausenv"
+        try:
+            self.service.local.clear()
+            self.service.localDevice("hobbykeller")
+            self.assertEqual(self.made[-1][2], "ausenv")
+        finally:
+            del os.environ["TUYA_LOCAL_KEY_HOBBYKELLER"]
+
+    def test_cloud_command(self):
+        devs = parseDevices(DEVICES)
+        cloud = FakeCloud({"bf1": {}, "bf9": {"switch": False}})
+        service = TuyaService(devs, cloud, FakeBackend())
+        service.start(FakeSend(), None)
+        service.command(["dehumidifier", "hobbykeller", "power"], "1")
+        self.assertEqual(cloud.commands, [("bf9", "switch", True)])
 
 
 if __name__ == "__main__":

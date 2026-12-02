@@ -56,5 +56,11 @@ def parseDevices(data: dict) -> list:
         dev["name"] = str(dev.get("name") or devId)
         dev["tuya_id"] = str(dev.get("tuya_id") or "")
         dev["states"] = statesFor(dev)
+        dev["ip"] = str(dev.get("ip") or "")
+        dev["version"] = str(dev.get("version") or "3.3")
+        dev["dps"] = {str(k): str(v) for k, v in (dev.get("dps") or {}).items()}
+        if dev["mode"] == "local" and not dev["ip"]:
+            print("devices.yaml: mode local ohne ip, nehme cloud", devId)
+            dev["mode"] = "cloud"
         result.append(dev)
     return result
