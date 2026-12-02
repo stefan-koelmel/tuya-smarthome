@@ -1,36 +1,42 @@
-"""Abgleich devices.yaml -> Items im smarthome-backend (Objekt `tuya`).
+"""Abgleich devices.yaml -> smarthome-backend.
 
-Die Config ist die Quelle für Name, Typ und Tuya-ID. `active` und Raum gehören der App und werden
-nicht überschrieben. States entstehen aus den Codes, die das Gerät meldet (z. B. humidity,
-battery_percentage): Schlüssel tuya.<id>.<code>, mqttTopic <code>. Zusammen mit Objekt-Topic `tuya`
-und Item-Topic `<id>` ergibt das im Backend tuya/<id>/<code> – dasselbe Topic, das der Dienst sendet.
+    Objekt   tuya                      mqttTopic tuya
+    Item     tuya.wiese_vorne          mqttTopic soil-sensor/wiese-vorne
+    State    tuya.wiese_vorne.temperature   mqttTopic temperature   -> tuya/soil-sensor/wiese-vorne/temperature
+    Setting  tuya.wiese_vorne.setting.tuyaId                         -> tuya/soil-sensor/wiese-vorne/settings/tuyaId
+
+Die Config ist die Quelle für Name, Typ, Topics und die Beschreibung der States (valueType, valueUnit, mode).
+`active` und Raum gehören der App, die Werte dem Dienst; beides wird beim Abgleich nicht angefasst.
 """
 
 from lib_backend import BackendClient, BackendError, SmarthomeItem, SmarthomeObject, SmarthomeSetting, SmarthomeState, to_value
 
 SETTINGS = {
     "tuyaId": lambda d: d["tuya_id"],
-    "mode": lambda d: d["mode"],
+    "connection": lambda d: d["mode"],         # cloud | local
 }
+
+STATE_FIELDS = ("valueType", "valueUnit", "mode")
 
 
 def itemKey(dev: dict, objectKey: str = "tuya") -> str:
-    return "%s.%s" % (objectKey, dev["id"])
+    return "%s.%s" % (objectKey, dev["key"])
 
 
-def ensureObject(backend: BackendClient, objectKey: str, name: str) -> None:
-    """Objekt anlegen, falls es fehlt. Objekt-Topic = Objekt-Schlüssel, damit die Topics tuya/<id>/<code> sind."""
+def ensureObject(backend: BackendClient, objectKey: str, name: str, topic: str) -> None:
     obj = backend.get_object(objectKey)
     if obj is None:
-        backend.create_object(SmarthomeObject(key=objectKey, name=name, mqttTopic=objectKey))
+        backend.create_object(SmarthomeObject(key=objectKey, name=name, mqttTopic=topic))
         print("objekt angelegt", objectKey)
-    elif obj.mqttTopic != objectKey:
-        backend.patch_object(objectKey, mqttTopic=objectKey)
-        print("objekt %s: mqttTopic gesetzt" % objectKey)
+        return
+    changes = {f: v for f, v in (("name", name), ("mqttTopic", topic)) if getattr(obj, f) != v}
+    if changes:
+        backend.patch_object(objectKey, **changes)
+        print("objekt geändert", objectKey, changes)
 
 
 def syncItems(backend: BackendClient, devices: list, objectKey: str = "tuya") -> dict:
-    """Items und Settings anlegen bzw. angleichen. Gibt {id: SmarthomeItem (mit States/Settings)} zurück."""
+    """Items, Settings und States anlegen bzw. angleichen. Gibt {id: SmarthomeItem (mit States/Settings)} zurück."""
     result = {}
     for dev in devices:
         try:
@@ -41,38 +47,23 @@ def syncItems(backend: BackendClient, devices: list, objectKey: str = "tuya") ->
             else:
                 _update(backend, item, dev)
             _ensureSettings(backend, item, dev)
+            _ensureStates(backend, item, dev)
             result[dev["id"]] = item
         except BackendError as e:
             print("item nicht abgeglichen", dev["id"], e)
     return result
 
 
-def ensureState(backend: BackendClient, item: SmarthomeItem, code: str) -> SmarthomeState:
-    """State tuya.<id>.<code> anlegen, falls das Gerät einen neuen Code meldet."""
-    state = item.state(code)
-    if state is None:
-        state = backend.create_state(SmarthomeState(key=item.key + "." + code, item=item.key, value="",
-                                                    mode="read", mqttTopic=code))
-        item.states.append(state)
-        print("state angelegt", state.key)
-    elif state.mqttTopic != code:
-        backend.patch_state(state.key, mqttTopic=code)
-        state.mqttTopic = code
-    return state
-
-
 def _create(backend, dev, objectKey):
     item = SmarthomeItem(key=itemKey(dev, objectKey), object=objectKey, name=dev["name"],
-                         mqttTopic=dev["id"], type="tuya", subType=dev.get("type"), active=1)
+                         mqttTopic=dev["topic"], type=dev["type"], active=1)
     created = backend.create_item(item)
     created.states, created.settings = [], []
     return created
 
 
 def _update(backend, item, dev):
-    wanted = {"name": dev["name"], "mqttTopic": dev["id"], "type": "tuya"}
-    if dev.get("type"):
-        wanted["subType"] = dev["type"]
+    wanted = {"name": dev["name"], "mqttTopic": dev["topic"], "type": dev["type"]}
     changes = {f: v for f, v in wanted.items() if getattr(item, f) != v}
     if changes:
         backend.patch_item(item.key, **changes)
@@ -86,8 +77,31 @@ def _ensureSettings(backend, item, dev):
         value = to_value(getter(dev))
         setting = item.setting(name)
         if setting is None:
-            created = backend.create_setting(SmarthomeSetting(key=item.key + ".setting." + name, item=item.key, value=value))
+            created = backend.create_setting(SmarthomeSetting(key=item.key + ".setting." + name, item=item.key,
+                                                              value=value, valueType="string"))
             item.settings.append(created)
         elif (setting.value or "") != value:
             backend.set_setting_value(setting.key, value)
             setting.value = value
+
+
+def _ensureStates(backend, item, dev):
+    """States aus dem Gerätetyp. States, die es im Typ nicht mehr gibt, bleiben stehen (nur Hinweis im Log)."""
+    for name, spec in dev["states"].items():
+        wanted = {f: spec.get(f) or None for f in STATE_FIELDS}
+        wanted["mqttTopic"] = name
+        state = item.state(name)
+        if state is None:
+            created = backend.create_state(SmarthomeState(key=item.key + "." + name, item=item.key, value="", **wanted))
+            item.states.append(created)
+            print("state angelegt", created.key)
+            continue
+        changes = {f: v for f, v in wanted.items() if getattr(state, f) != v}
+        if changes:
+            backend.patch_state(state.key, **changes)
+            for f, v in changes.items():
+                setattr(state, f, v)
+            print("state geändert", state.key, changes)
+    extra = [s.key for s in item.states if s.name not in dev["states"]]
+    if extra:
+        print("states nicht mehr im Typ (bleiben stehen):", ", ".join(extra))

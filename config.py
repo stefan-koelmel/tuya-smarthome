@@ -26,7 +26,7 @@ mqttConfig = {
     'keepAlive': 3600,
     'retain': True,             # letzter Wert bleibt auf dem Broker, wichtig bei seltenen Batteriemeldungen
     'subscripeList': [
-        topic + "/+/+/set"      # Befehle: tuya/<id>/<code>/set (kommt mit den Geräten am Strom)
+        topic + "/+/+/+/set"    # Befehle: tuya/<typ>/<id>/<state>/set (kommt mit den Geräten am Strom)
     ]
 }
 

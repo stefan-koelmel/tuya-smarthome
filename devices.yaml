@@ -1,34 +1,43 @@
 # Tuya-Geräte für tuya-smarthome.
-# Aus dieser Datei legt der Dienst beim Start die Items im smarthome-backend an (Objekt `tuya`)
-# und hält sie aktuell. Zugangsdaten stehen NICHT hier, sondern in der .env.
+# Aus dieser Datei legt der Dienst beim Start das Objekt `tuya` und die Items im smarthome-backend an,
+# mit Settings und States, und hält sie aktuell. Zugangsdaten stehen NICHT hier, sondern in der .env.
 #
-# Welche Geräte es gibt (mit Tuya-ID und den Codes, die sie melden), zeigt:
+# MQTT/Influx:  tuya/<type>/<id>/<state>   z. B. tuya/soil-sensor/wiese-vorne/temperature
+# Backend:      Item tuya.<id mit _>       z. B. tuya.wiese_vorne, State tuya.wiese_vorne.temperature
+#
+# Welche Geräte es gibt (Tuya-ID, Kategorie, gemeldete Codes):
 #   docker compose run --rm tuya python3 tools/list_devices.py
-# Die Ausgabe ist schon im Format dieser Datei.
 #
 # Felder je Gerät:
-#   name     Anzeigename in der App. Daraus entsteht mit topicFromName (smarthome-pylib) die id:
-#            "Wiese vorne" -> wiese_vorne. Die id ergibt Item-Schlüssel tuya.<id>,
-#            MQTT tuya/<id>/<code>, Influx tuya.<id>.<code>
-#   id       optional, nur wenn die id anders lauten soll als aus dem Namen
-#   tuya_id  Geräte-ID bei Tuya (Pflicht)
-#   mode     cloud (Standard) | local (kommt später: Geräte am Strom wie Entfeuchter und Steckdosen)
-#   type     subType im Backend, z. B. soil_sensor, dehumidifier, plug (frei)
-#   codes    optional: nur diese Codes übernehmen (sonst alle, die das Gerät meldet)
-#   scale    optional: Codes, deren Wert geteilt wird, z. B. {temp_current: 10} -> 110 wird 11.0
+#   name     Anzeigename in der App
+#   id       Teil des Topics (sonst aus dem Namen: "Wiese vorne" -> wiese-vorne). Nicht mehr ändern,
+#            sonst entsteht ein neues Item
+#   type     soil-sensor | dehumidifier (States je Typ in lib_tuya_types.py)
+#   tuya_id  Geräte-ID bei Tuya. Leer = Item wird angelegt, aber nicht abgefragt
+#   mode     cloud (Standard) | local (kommt später für Geräte am Strom)
+#   states   optional, weicht ein Gerät vom Typ ab: anderer Tuya-Code, Skalierung, zusätzlicher State,
+#            oder `name: null` zum Weglassen. Beispiel:
+#              states:
+#                temperature: {code: temp_current, scale: 10}
+#                light: {code: illumination, valueType: integer, valueUnit: lx}
 #   enabled  false = Gerät ganz auslassen
 
 defaults:
   mode: cloud
 
-devices: []
+devices:
+  - name: Wiese vorne
+    id: wiese-vorne
+    type: soil-sensor
+    tuya_id:
 
-# Beispiel (IDs mit tools/list_devices.py holen):
-#
-# devices:
-#   - name: Wiese vorne
-#     tuya_id: bf0123456789abcdef
-#     type: soil_sensor
-#   - name: Rabatte vorne
-#     tuya_id: bf9876543210fedcba
-#     type: soil_sensor
+  - name: Rabatte vorne
+    id: rabatte
+    type: soil-sensor
+    tuya_id:
+
+  - name: Entfeuchter Hobbykeller
+    id: hobbykeller
+    type: dehumidifier
+    tuya_id:
+    mode: cloud            # später local, wenn die lokale Steuerung da ist

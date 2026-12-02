@@ -6,16 +6,35 @@ Raumklima (`humidity-smarthome`) sprechen nicht selbst mit Tuya, sondern lesen h
 
 ## Stand: init
 
-- **Tuya-Cloud** (Tuya IoT Platform, OpenAPI) mit Zugang aus der `.env`. Eigener kleiner Client
-  `lib_tuya_cloud.py`, nur Standardbibliothek; Token wird selbst geholt und erneuert.
-- **Geräte** stehen in [`devices.yaml`](devices.yaml). Daraus legt der Dienst beim Start das Objekt `tuya`
-  und die Items `tuya.<id>` im smarthome-backend an und gleicht sie stündlich ab (Name, Typ, Settings
-  `tuyaId` und `mode`). `active` und Raum gehören der App.
-- **Werte:** alle `POLL_MINUTES` (Standard 5) den letzten Stand jedes Cloud-Geräts holen. Jeder Code, den das
-  Gerät meldet, wird ein State `tuya.<id>.<code>` (z. B. `humidity`, `battery_percentage`). Geänderte Werte
-  gehen als MQTT `tuya/<id>/<code>` (retained) und Influx `tuya.<id>.<code>` raus und werden im Backend gesetzt.
-- **Backend schreibend:** braucht den Schreib-Token. Mit `BACKEND_WRITE=0` wird nur protokolliert.
-- Noch nicht: lokale Steuerung (Entfeuchter, Steckdosen) und Befehle `tuya/<id>/<code>/set`.
+**Struktur** (MQTT, Influx und Backend passen zusammen):
+
+| | Backend | MQTT / Influx |
+|---|---|---|
+| Objekt | `tuya` (mqttTopic `tuya`) | `tuya/…` |
+| Item | `tuya.wiese_vorne` (mqttTopic `soil-sensor/wiese-vorne`) | `tuya/soil-sensor/wiese-vorne/…` |
+| State | `tuya.wiese_vorne.temperature` (mqttTopic `temperature`) | `tuya/soil-sensor/wiese-vorne/temperature` |
+| Setting | `tuya.wiese_vorne.setting.tuyaId` | `tuya/soil-sensor/wiese-vorne/settings/tuyaId` |
+
+**Geräte** in [`devices.yaml`](devices.yaml): `wiese-vorne` und `rabatte` (soil-sensor), `hobbykeller` (dehumidifier).
+Beim Start und stündlich legt der Dienst Objekt, Items, Settings und States an bzw. gleicht sie an.
+`active`, Raum und die Werte selbst werden dabei nicht angefasst.
+
+**States je Typ** (`lib_tuya_types.py`, Tuya-Code in Klammern; abweichende Codes je Gerät in `devices.yaml`):
+
+| Typ | States |
+|---|---|
+| soil-sensor | `humidity` % (humidity), `temperature` °C (temp_current), `battery` % (battery_percentage) |
+| dehumidifier | `power` ✎ (switch), `humidity` % (humidity_indoor), `temperature` °C (temp_indoor), `target` ✎ % (dehumidify_set_value), `mode` ✎, `fan` ✎ (fan_speed_enum), `fault` |
+
+✎ = `mode: write`, die App darf setzen; das Backend sendet dann `…/<state>/set`. Umgesetzt wird das mit der lokalen Steuerung.
+
+**Settings je Item:** `tuyaId` (Geräte-ID bei Tuya) und `connection` (`cloud` | `local`).
+
+**Werte:** alle `POLL_MINUTES` (Standard 5) holt der Dienst den letzten Stand jedes Cloud-Geräts mit `tuya_id`.
+Geänderte Werte gehen per MQTT (retained) und Influx raus und werden im Backend gesetzt. Codes, die keinem
+State zugeordnet sind, stehen einmal im Log (`nicht zugeordnet: …`).
+
+**Backend schreibend:** braucht den Schreib-Token. Mit `BACKEND_WRITE=0` wird nur protokolliert.
 
 Warum Cloud: Die WLAN-Bodensensoren laufen auf Batterie, schlafen fast immer und melden nur kurz an die Cloud.
 Lokal sind sie praktisch nie erreichbar. Geräte am Strom kommen später lokal dazu (`mode: local`).
@@ -25,7 +44,7 @@ Lokal sind sie praktisch nie erreichbar. Geräte am Strom kommen später lokal d
 1. Tuya IoT Platform (iot.tuya.com): Cloud-Projekt mit Rechenzentrum **Central Europe**, unter *Devices →
    Link App Account* das Smart-Life-Konto per QR-Code verknüpfen. Access ID und Secret in die `.env`.
 2. `cp .env.example .env` und ausfüllen (Backend-Schreib-Token, MQTT, Influx, Tuya).
-3. Geräte anzeigen und in `devices.yaml` übernehmen:
+3. Geräte anzeigen und die `tuya_id` in `devices.yaml` eintragen (Items ohne `tuya_id` werden angelegt, aber nicht abgefragt):
    ```
    docker compose run --rm tuya python3 tools/list_devices.py
    ```
@@ -54,6 +73,7 @@ Direkt auf dem Host: `./run.sh` bzw. `./run.sh tools/list_devices.py` (braucht `
 | `app.py` | Start, MQTT/Influx über `Send` aus smarthome-pylib, Minutentakt |
 | `config.py` | Topic/Objekt, Abfrage-Intervall, MQTT/Influx aus der `.env` |
 | `lib_tuya_cloud.py` | Tuya-Cloud: Signatur, Token, Geräte, Status, Befehle |
-| `lib_tuya_config.py` | `devices.yaml` laden |
+| `lib_tuya_config.py` | `devices.yaml` laden, Topics und Schlüssel bilden |
+| `lib_tuya_types.py` | Gerätetypen: States, Tuya-Codes, Einheiten |
 | `lib_tuya_to_backend.py` | Objekt, Items, Settings und States im smarthome-backend |
 | `lib_tuya.py` | der Dienst: abfragen, senden, Backend setzen |

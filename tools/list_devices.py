@@ -20,6 +20,7 @@ except ImportError:
     pass
 
 from lib_tuya_cloud import TuyaCloud, TuyaCloudError  # noqa: E402
+from lib_tuya_types import CATEGORIES  # noqa: E402
 
 
 def main():
@@ -35,6 +36,7 @@ def main():
     for d in sorted(devices, key=lambda d: d.get("name") or ""):
         status = {s.get("code"): s.get("value") for s in d.get("status") or []}
         print("  - name: %s" % (d.get("name") or d.get("id")))
+        print("    type: %s" % CATEGORIES.get(d.get("category"), "?"))
         print("    tuya_id: %s" % d.get("id"))
         print("    # %s, Kategorie %s, %s" % (d.get("product_name") or "?", d.get("category") or "?",
                                              "online" if d.get("online") else "offline"))
