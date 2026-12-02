@@ -26,14 +26,10 @@ service = TuyaService(loadDevices(config.DEVICES_FILE), TuyaCloud(), backend)
 
 
 def sendMessageCallback(mqttTopic: str, value):
-    """Befehle tuya/<typ>/<id>/<state>/set, Einstellungen tuya/<typ>/<id>/settings/<name>/set."""
+    """Befehle tuya/<typ>/<id>/<state>/set."""
     parts = mqttTopic.split("/")
-    if not parts or parts[0] != config.topic or parts[-1] != "set":
-        return
-    if len(parts) == 5:
+    if len(parts) == 5 and parts[0] == config.topic and parts[4] == "set":
         service.command(parts[1:4], value)
-    elif len(parts) == 6 and parts[3] == "settings":
-        service.settingChanged(parts[1], parts[2], parts[4], value)
 
 
 dt: DateTime = DateTime(service.onMinute)

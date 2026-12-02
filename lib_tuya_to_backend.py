@@ -73,22 +73,6 @@ def _update(backend, item, dev):
 
 
 def _ensureSettings(backend, item, dev):
-    # Einstellungen des Typs gehören dem Benutzer: nur anlegen (mit default), Beschreibung angleichen, Wert nie
-    for name, spec in dev["settings"].items():
-        wanted = {"valueType": spec.get("valueType") or None, "valueUnit": spec.get("valueUnit") or None}
-        setting = item.setting(name)
-        if setting is None:
-            created = backend.create_setting(SmarthomeSetting(key=item.key + ".setting." + name, item=item.key,
-                                                              value=to_value(spec.get("default", "")), **wanted))
-            item.settings.append(created)
-            print("setting angelegt", created.key)
-            continue
-        changes = {f: v for f, v in wanted.items() if getattr(setting, f) != v}
-        if changes:
-            backend.patch_setting(setting.key, **changes)
-            for f, v in changes.items():
-                setattr(setting, f, v)
-    # Aus der Config: Wert wird angeglichen
     for name, getter in SETTINGS.items():
         value = to_value(getter(dev))
         setting = item.setting(name)

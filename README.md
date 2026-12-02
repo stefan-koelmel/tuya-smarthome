@@ -34,21 +34,11 @@ Bewusst nicht übernommen (nur einmal im Log): `temp_unit_convert` der Sensoren,
 **Lokal (`mode: local`):** Geräte am Strom im LAN über tinytuya, abgefragt alle `LOCAL_POLL_SECONDS` (Standard 30).
 In `devices.yaml` stehen `ip` und `version` (Standard 3.3). Die DP-Nummern holt der Dienst aus der Cloud
 (oder `dps` in `devices.yaml`), den `local_key` aus der Cloud.
+Steuern kann jeder, der MQTT schreiben darf (App über das Backend, humidity-smarthome …). Regeln (wann ein/aus)
+gehört nicht hierher, sondern in das Plugin, das entscheidet.
 Viele Tuya-Geräte erlauben lokal nur **eine** Verbindung: Der alte tuya-Container muss dafür aus sein.
 
-**Settings je Item:** `tuyaId` (Geräte-ID bei Tuya) und `connection` (`cloud` | `local`), beide aus der Config.
-
-**Settings des Entfeuchters** (gehören dem Benutzer, der Dienst legt sie nur mit 0 an):
-
-| Setting | Wirkung |
-|---|---|
-| `powerOnHumidity` % | ab dieser Feuchte einschalten |
-| `powerOffHumidity` % | ab dieser Feuchte ausschalten |
-
-Die Regelung läuft nur, wenn `powerOnHumidity > powerOffHumidity > 0`; 0 = aus. Geschaltet wird nur beim Erreichen
-einer Grenze, dazwischen bleibt, was in der App oder am Gerät gewählt wurde. Änderungen in der App kommen per MQTT
-`tuya/dehumidifier/hobbykeller/settings/<name>/set` und gelten sofort. Später kann humidity-smarthome das übernehmen
-(dann beide auf 0).
+**Settings je Item:** `tuyaId` (Geräte-ID bei Tuya) und `connection` (`cloud` | `local`).
 
 **Werte:** alle `POLL_MINUTES` (Standard 5) holt der Dienst den letzten Stand jedes Cloud-Geräts mit `tuya_id`.
 Geänderte Werte gehen per MQTT (retained) und Influx raus und werden im Backend gesetzt. Codes, die keinem
