@@ -1,0 +1,34 @@
+# Tuya-Geräte für tuya-smarthome.
+# Aus dieser Datei legt der Dienst beim Start die Items im smarthome-backend an (Objekt `tuya`)
+# und hält sie aktuell. Zugangsdaten stehen NICHT hier, sondern in der .env.
+#
+# Welche Geräte es gibt (mit Tuya-ID und den Codes, die sie melden), zeigt:
+#   docker compose run --rm tuya python3 tools/list_devices.py
+# Die Ausgabe ist schon im Format dieser Datei.
+#
+# Felder je Gerät:
+#   name     Anzeigename in der App. Daraus entsteht mit topicFromName (smarthome-pylib) die id:
+#            "Wiese vorne" -> wiese_vorne. Die id ergibt Item-Schlüssel tuya.<id>,
+#            MQTT tuya/<id>/<code>, Influx tuya.<id>.<code>
+#   id       optional, nur wenn die id anders lauten soll als aus dem Namen
+#   tuya_id  Geräte-ID bei Tuya (Pflicht)
+#   mode     cloud (Standard) | local (kommt später: Geräte am Strom wie Entfeuchter und Steckdosen)
+#   type     subType im Backend, z. B. soil_sensor, dehumidifier, plug (frei)
+#   codes    optional: nur diese Codes übernehmen (sonst alle, die das Gerät meldet)
+#   scale    optional: Codes, deren Wert geteilt wird, z. B. {temp_current: 10} -> 110 wird 11.0
+#   enabled  false = Gerät ganz auslassen
+
+defaults:
+  mode: cloud
+
+devices: []
+
+# Beispiel (IDs mit tools/list_devices.py holen):
+#
+# devices:
+#   - name: Wiese vorne
+#     tuya_id: bf0123456789abcdef
+#     type: soil_sensor
+#   - name: Rabatte vorne
+#     tuya_id: bf9876543210fedcba
+#     type: soil_sensor

@@ -1,0 +1,6 @@
+influxdb
+paho-mqtt>=2
+schedule
+python-dotenv
+requests
+PyYAML
