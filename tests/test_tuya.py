@@ -68,7 +68,7 @@ class ConfigTest(unittest.TestCase):
     def test_parse(self):
         devs = parseDevices({"defaults": {"mode": "cloud"}, "devices": [
             {"name": "Wiese vorne", "type": "soil-sensor", "tuya_id": "bf1",
-             "states": {"temperature": {"scale": 10}, "battery": None, "light": {"code": "illumination"}}},
+             "states": {"temperature": {"scale": 100}, "battery": None, "light": {"code": "illumination"}}},
             {"name": "Wiese vorne", "type": "soil-sensor"},            # doppelt
             {"name": "Rabatte vorne", "id": "rabatte", "type": "soil-sensor"},
             {"name": "Aus", "type": "soil-sensor", "enabled": False},
@@ -79,8 +79,8 @@ class ConfigTest(unittest.TestCase):
         wiese, rabatte = devs
         self.assertEqual(wiese["key"], "wiese_vorne")
         self.assertEqual(wiese["topic"], "soil-sensor/wiese-vorne")
-        self.assertEqual(wiese["states"]["temperature"], {"code": "temp_current", "valueType": "float",
-                                                          "valueUnit": "°C", "mode": "read", "scale": 10})
+        self.assertEqual(wiese["states"]["temperature"], {"code": "va_temperature", "valueType": "float",
+                                                          "valueUnit": "°C", "mode": "read", "scale": 100})
         self.assertNotIn("battery", wiese["states"])
         self.assertEqual(wiese["states"]["light"]["valueType"], "string")
         self.assertEqual(rabatte["tuya_id"], "")
@@ -173,7 +173,7 @@ class FakeCloud:
 
 
 DEVICES = {"devices": [
-    {"name": "Wiese vorne", "type": "soil-sensor", "tuya_id": "bf1", "states": {"temperature": {"scale": 10}}},
+    {"name": "Wiese vorne", "type": "soil-sensor", "tuya_id": "bf1"},
     {"name": "Rabatte vorne", "id": "rabatte", "type": "soil-sensor"},
     {"name": "Entfeuchter Hobbykeller", "id": "hobbykeller", "type": "dehumidifier", "tuya_id": "bf9"},
 ]}
@@ -193,12 +193,12 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual(backend.items["tuya.hobbykeller"].mqttTopic, "dehumidifier/hobbykeller")
 
         self.assertEqual(sorted(k for k in backend.states if k.startswith("tuya.rabatte.")),
-                         ["tuya.rabatte.battery", "tuya.rabatte.humidity", "tuya.rabatte.temperature"])
+                         ["tuya.rabatte.battery", "tuya.rabatte.batteryState", "tuya.rabatte.humidity", "tuya.rabatte.temperature"])
         temp = backend.states["tuya.wiese_vorne.temperature"]
         self.assertEqual((temp.mqttTopic, temp.valueType, temp.valueUnit, temp.mode), ("temperature", "float", "°C", "read"))
         power = backend.states["tuya.hobbykeller.power"]
         self.assertEqual((power.valueType, power.mode, power.valueUnit), ("boolean", "write", None))
-        self.assertEqual(len([k for k in backend.states if k.startswith("tuya.hobbykeller.")]), 7)
+        self.assertEqual(len([k for k in backend.states if k.startswith("tuya.hobbykeller.")]), 9)
 
         self.assertEqual(backend.settings["tuya.wiese_vorne.setting.tuyaId"].value, "bf1")
         self.assertEqual(backend.settings["tuya.rabatte.setting.tuyaId"].value, "")
@@ -211,16 +211,18 @@ class ServiceTest(unittest.TestCase):
 
     def test_values(self):
         backend = FakeBackend()
-        cloud = FakeCloud({"bf1": {"humidity": 36, "temp_current": 110, "battery_percentage": 59, "battery_state": "high"},
-                           "bf9": {"switch": True, "humidity_indoor": 62}})
+        cloud = FakeCloud({"bf1": {"va_humidity": 34, "va_temperature": 110, "battery_percentage": 59, "battery_state": "middle",
+                                   "temp_unit_convert": "c"},
+                           "bf9": {"switch": True, "humidity_indoor": 62, "remind": "off"}})
         service = TuyaService(parseDevices(DEVICES), cloud, backend)
         send = FakeSend()
         service.start(send, None)
 
         self.assertIn(("tuya.soil-sensor.wiese-vorne.temperature", 11.0), send.sent)
         self.assertIn(("tuya.dehumidifier.hobbykeller.power", 1), send.sent)
-        self.assertNotIn("battery_state", str(send.sent))     # nicht zugeordnet: nur Log
-        self.assertEqual(backend.states["tuya.wiese_vorne.humidity"].value, "36")
+        self.assertIn(("tuya.soil-sensor.wiese-vorne.batteryState", "middle"), send.sent)
+        self.assertNotIn("temp_unit_convert", str(send.sent))     # nicht zugeordnet: nur Log
+        self.assertEqual(backend.states["tuya.wiese_vorne.humidity"].value, "34")
         self.assertEqual(backend.states["tuya.hobbykeller.humidity"].value, "62")
 
         # gleiche Werte: nichts Neues; geänderter Wert: nur der
@@ -228,7 +230,7 @@ class ServiceTest(unittest.TestCase):
         backend.setValues.clear()
         service.poll()
         self.assertEqual(send.sent, [])
-        cloud._status["bf1"]["humidity"] = 40
+        cloud._status["bf1"]["va_humidity"] = 40
         service.poll()
         self.assertEqual(send.sent, [("tuya.soil-sensor.wiese-vorne.humidity", 40)])
         self.assertEqual(backend.setValues, [("tuya.wiese_vorne.humidity", 40)])

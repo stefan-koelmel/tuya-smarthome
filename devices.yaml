@@ -29,15 +29,15 @@ devices:
   - name: Wiese vorne
     id: wiese-vorne
     type: soil-sensor
-    tuya_id:
+    tuya_id: bf01a68ebdf8ba2d5ahfp2
 
   - name: Rabatte vorne
     id: rabatte
     type: soil-sensor
-    tuya_id:
+    tuya_id: bf3d74227d605f2474ytea
 
   - name: Entfeuchter Hobbykeller
     id: hobbykeller
     type: dehumidifier
-    tuya_id:
+    tuya_id: bf7aa2eb0bd2176fb5qd1w      # Qlima D720 Cube (Midea)
     mode: cloud            # später local, wenn die lokale Steuerung da ist

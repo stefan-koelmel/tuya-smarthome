@@ -16,9 +16,11 @@ TYPES = {
     "soil-sensor": {
         "name": "Bodenfeuchtesensor",
         "states": {
-            "humidity":    {"code": "humidity",           "valueType": "integer", "valueUnit": "%",  "mode": "read"},
-            "temperature": {"code": "temp_current",       "valueType": "float",   "valueUnit": "°C", "mode": "read"},
-            "battery":     {"code": "battery_percentage", "valueType": "integer", "valueUnit": "%",  "mode": "read"},
+            # WiFi soil sensor (Kategorie wsdcg): va_temperature in Zehntel Grad
+            "humidity":     {"code": "va_humidity",        "valueType": "integer", "valueUnit": "%",  "mode": "read"},
+            "temperature":  {"code": "va_temperature",     "valueType": "float",   "valueUnit": "°C", "mode": "read", "scale": 10},
+            "battery":      {"code": "battery_percentage", "valueType": "integer", "valueUnit": "%",  "mode": "read"},
+            "batteryState": {"code": "battery_state",      "valueType": "string",  "valueUnit": "",   "mode": "read"},
         },
     },
     "dehumidifier": {
@@ -31,6 +33,8 @@ TYPES = {
             "mode":        {"code": "mode",                 "valueType": "string",  "valueUnit": "",   "mode": "write"},
             "fan":         {"code": "fan_speed_enum",       "valueType": "string",  "valueUnit": "",   "mode": "write"},
             "fault":       {"code": "fault",                "valueType": "integer", "valueUnit": "",   "mode": "read"},
+            "ion":         {"code": "anion",                "valueType": "boolean", "valueUnit": "",   "mode": "write"},
+            "light":       {"code": "light_1",              "valueType": "boolean", "valueUnit": "",   "mode": "write"},
         },
     },
 }
@@ -38,6 +42,7 @@ TYPES = {
 # Tuya-Kategorie -> Typ, nur als Vorschlag in tools/list_devices.py
 CATEGORIES = {
     "zwjcy": "soil-sensor",
+    "wsdcg": "soil-sensor",     # eigentlich Temperatur/Feuchte allgemein; die WiFi-Bodensensoren melden sich so
     "cs": "dehumidifier",
 }
 

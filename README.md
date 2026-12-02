@@ -23,8 +23,10 @@ Beim Start und stündlich legt der Dienst Objekt, Items, Settings und States an 
 
 | Typ | States |
 |---|---|
-| soil-sensor | `humidity` % (humidity), `temperature` °C (temp_current), `battery` % (battery_percentage) |
-| dehumidifier | `power` ✎ (switch), `humidity` % (humidity_indoor), `temperature` °C (temp_indoor), `target` ✎ % (dehumidify_set_value), `mode` ✎, `fan` ✎ (fan_speed_enum), `fault` |
+| soil-sensor | `humidity` % (va_humidity), `temperature` °C (va_temperature ÷ 10), `battery` % (battery_percentage), `batteryState` (battery_state) |
+| dehumidifier | `power` ✎ (switch), `humidity` % (humidity_indoor), `temperature` °C (temp_indoor), `target` ✎ % (dehumidify_set_value), `mode` ✎, `fan` ✎ (fan_speed_enum), `fault`, `ion` ✎ (anion), `light` ✎ (light_1) |
+
+Bewusst nicht übernommen (nur einmal im Log): `temp_unit_convert` der Sensoren, `remind` des Qlima.
 
 ✎ = `mode: write`, die App darf setzen; das Backend sendet dann `…/<state>/set`. Umgesetzt wird das mit der lokalen Steuerung.
 
