@@ -18,7 +18,7 @@
 #   ip       nur local: Adresse im LAN (fest vergeben, siehe infra-wiki netzwerk/ip-plan.md)
 #   version  nur local: Tuya-Protokoll, Standard 3.3
 #   dps      nur local, optional: Code -> DP-Nummer, z. B. {switch: 1}. Sonst holt der Dienst sie aus der Cloud.
-#            Der local_key steht in der .env (TUYA_LOCAL_KEY_<ID>) oder wird aus der Cloud geholt
+#            Den local_key holt der Dienst aus der Cloud
 #   states   optional, weicht ein Gerät vom Typ ab: anderer Tuya-Code, Skalierung, zusätzlicher State,
 #            oder `name: null` zum Weglassen. Beispiel:
 #              states:

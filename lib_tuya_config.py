@@ -2,7 +2,7 @@
 
 import re
 
-from lib_tuya_types import TYPES, statesFor
+from lib_tuya_types import TYPES, settingsFor, statesFor
 
 MODES = ("cloud", "local")
 
@@ -56,6 +56,7 @@ def parseDevices(data: dict) -> list:
         dev["name"] = str(dev.get("name") or devId)
         dev["tuya_id"] = str(dev.get("tuya_id") or "")
         dev["states"] = statesFor(dev)
+        dev["settings"] = settingsFor(dev)
         dev["ip"] = str(dev.get("ip") or "")
         dev["version"] = str(dev.get("version") or "3.3")
         dev["dps"] = {str(k): str(v) for k, v in (dev.get("dps") or {}).items()}

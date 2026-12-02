@@ -10,6 +10,9 @@ Felder je State:
     valueUnit  Einheit für die App
     mode       read = nur Istwert, write = App darf setzen (Backend sendet dann <topic>/set)
     scale      Tuya-Wert wird geteilt (temp 110, scale 10 -> 11.0)
+
+Settings je Typ (zusätzlich zu tuyaId und connection): stellt der Benutzer in der App ein. Der Dienst legt sie mit
+`default` an und überschreibt sie nie; Änderungen kommen per MQTT (<topic>/settings/<name>/set).
 """
 
 TYPES = {
@@ -36,6 +39,11 @@ TYPES = {
             "ion":         {"code": "anion",                "valueType": "boolean", "valueUnit": "",   "mode": "write"},
             "light":       {"code": "light_1",              "valueType": "boolean", "valueUnit": "",   "mode": "write"},
         },
+        # Einschalten ab powerOnHumidity, ausschalten ab powerOffHumidity (Hysterese). 0 = aus.
+        "settings": {
+            "powerOnHumidity":  {"valueType": "integer", "valueUnit": "%", "default": 0},
+            "powerOffHumidity": {"valueType": "integer", "valueUnit": "%", "default": 0},
+        },
     },
 }
 
@@ -45,6 +53,10 @@ CATEGORIES = {
     "wsdcg": "soil-sensor",     # eigentlich Temperatur/Feuchte allgemein; die WiFi-Bodensensoren melden sich so
     "cs": "dehumidifier",
 }
+
+
+def settingsFor(dev: dict) -> dict:
+    return {name: dict(spec) for name, spec in (TYPES[dev["type"]].get("settings") or {}).items()}
 
 
 def statesFor(dev: dict) -> dict:

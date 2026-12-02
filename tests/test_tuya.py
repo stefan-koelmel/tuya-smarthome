@@ -152,6 +152,10 @@ class FakeBackend:
     def set_setting_value(self, key, value):
         self.settings[key].value = value
 
+    def patch_setting(self, key, **ch):
+        for k, v in ch.items():
+            setattr(self.settings[key], k, v)
+
 
 class FakeSend:
     def __init__(self):
@@ -322,14 +326,34 @@ class LocalTest(unittest.TestCase):
         self.assertEqual(len(self.made), 2)
         self.assertEqual(self.backend.states["tuya.hobbykeller.humidity"].value, "58")
 
-    def test_key_from_env(self):
-        os.environ["TUYA_LOCAL_KEY_HOBBYKELLER"] = "ausenv"
-        try:
-            self.service.local.clear()
-            self.service.localDevice("hobbykeller")
-            self.assertEqual(self.made[-1][2], "ausenv")
-        finally:
-            del os.environ["TUYA_LOCAL_KEY_HOBBYKELLER"]
+    def test_settings_created_not_overwritten(self):
+        on = self.backend.settings["tuya.hobbykeller.setting.powerOnHumidity"]
+        self.assertEqual((on.value, on.valueType, on.valueUnit), ("0", "integer", "%"))
+        on.value = "73"                        # in der App geändert
+        self.service.sync()
+        self.assertEqual(self.backend.settings["tuya.hobbykeller.setting.powerOnHumidity"].value, "73")
+        self.assertEqual(self.service.settingInt("hobbykeller", "powerOnHumidity"), 73)
+
+    def test_hysteresis(self):
+        self.tiny.dps.update({"1": False, "6": 70})
+        self.service.pollLocal()
+        self.service.settingChanged("dehumidifier", "hobbykeller", "powerOnHumidity", "73")
+        self.assertEqual(self.tiny.sets, [])                         # aus solange powerOff fehlt
+        self.service.settingChanged("dehumidifier", "hobbykeller", "powerOffHumidity", "63")
+        self.assertEqual(self.tiny.sets, [])                         # 70: zwischen den Grenzen, bleibt aus
+        self.tiny.dps["6"] = 74
+        self.service.pollLocal()
+        self.assertEqual(self.tiny.sets, [(1, True)])
+        self.tiny.dps["6"] = 66
+        self.service.pollLocal()
+        self.assertEqual(self.tiny.sets, [(1, True)])                # 66: bleibt an
+        self.tiny.dps["6"] = 63
+        self.service.pollLocal()
+        self.assertEqual(self.tiny.sets, [(1, True), (1, False)])
+        self.service.settingChanged("dehumidifier", "hobbykeller", "powerOnHumidity", "0")
+        self.tiny.dps["6"] = 90
+        self.service.pollLocal()
+        self.assertEqual(len(self.tiny.sets), 2)                     # 0 = Regelung aus
 
     def test_cloud_command(self):
         devs = parseDevices(DEVICES)

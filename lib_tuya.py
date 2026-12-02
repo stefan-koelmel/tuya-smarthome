@@ -7,7 +7,7 @@ from lib_send import Send, SendData
 
 import config
 from lib_tuya_cloud import TuyaCloud, TuyaCloudError
-from lib_tuya_local import LocalDevice, LocalDeviceError, convertCommand, localKeyFromEnv, tinytuyaDevice
+from lib_tuya_local import LocalDevice, LocalDeviceError, convertCommand, tinytuyaDevice
 from lib_tuya_to_backend import ensureObject, syncItems
 
 
@@ -32,6 +32,8 @@ class TuyaService:
         self.items = {}         # id -> SmarthomeItem
         self.last = {}          # (id, state) -> zuletzt gesendeter Wert
         self.unknown = set()    # (id, code), schon als „nicht zugeordnet“ gemeldet
+        self.settingValues = {}   # (id, name) -> Wert der Einstellung (Text, wie im Backend)
+        self.controlling = False
         self.send = None
         self.dt = None
 
@@ -71,6 +73,11 @@ class TuyaService:
             print("objekt nicht abgeglichen", config.objectKey, e)
             return
         self.items.update(syncItems(self.backend, list(self.devices.values()), config.objectKey))
+        for devId, item in self.items.items():
+            for name in self.devices[devId]["settings"]:
+                setting = item.setting(name)
+                if setting is not None:
+                    self.settingValues[(devId, name)] = setting.value or ""
 
     # ------------------------------------------------------------ Abfrage
 
@@ -106,13 +113,13 @@ class TuyaService:
                     print("lokal nicht erreichbar", devId, dev["ip"], e)
 
     def localDevice(self, devId: str) -> LocalDevice:
-        """Verbindung zum Gerät, beim ersten Mal mit Schlüssel und DP-Zuordnung (.env/devices.yaml, sonst Cloud)."""
+        """Verbindung zum Gerät, beim ersten Mal mit Schlüssel (Cloud) und DP-Zuordnung (devices.yaml, sonst Cloud)."""
         if devId in self.local:
             return self.local[devId]
         dev = self.devices[devId]
-        key = localKeyFromEnv(dev) or self.cloudLocalKey(dev)
+        key = self.cloudLocalKey(dev)
         if not key:
-            raise LocalDeviceError("kein local_key (TUYA_LOCAL_KEY_%s in der .env oder Cloud)" % dev["key"].upper())
+            raise LocalDeviceError("kein local_key aus der Cloud")
         dps = dev["dps"] or (self.cloud.dps(dev["tuya_id"]) if self.cloud.configured() else {})
         if not dps:
             raise LocalDeviceError("keine DP-Zuordnung (dps in devices.yaml oder Cloud)")
@@ -142,6 +149,8 @@ class TuyaService:
                     print("nicht zugeordnet: %s %s=%r (in devices.yaml unter states eintragen)" % (devId, code, value))
                 continue
             self.publish(dev, name, normalize(value, dev["states"][name].get("scale", 0)))
+        if dev["type"] == "dehumidifier":
+            self.controlDehumidifier(devId)
 
     def publish(self, dev: dict, name: str, value) -> None:
         """Wert senden, wenn er sich geändert hat: MQTT tuya/<typ>/<id>/<state> + Influx, dazu State im Backend."""
@@ -164,7 +173,7 @@ class TuyaService:
     # ------------------------------------------------------------ Befehle
 
     def command(self, parts: list, value: str) -> None:
-        """tuya/<typ>/<id>/<state>/set: lokal per DP, sonst über die Cloud. Danach sofort neu lesen."""
+        """tuya/<typ>/<id>/<state>/set aus MQTT (Text)."""
         devType, devId, name = parts
         dev = self.devices.get(devId)
         spec = dev["states"].get(name) if dev and dev["type"] == devType else None
@@ -175,9 +184,18 @@ class TuyaService:
             print("befehl abgelehnt, nur lesbar:", "/".join(parts), value)
             return
         try:
-            tuyaValue = convertCommand(value, spec.get("valueType"))
-            if spec.get("scale") and isinstance(tuyaValue, (int, float)):
-                tuyaValue = int(round(tuyaValue * spec["scale"]))
+            self.setState(devId, name, convertCommand(value, spec.get("valueType")))
+        except ValueError as e:
+            print("befehl fehlgeschlagen", "/".join(parts), value, e)
+
+    def setState(self, devId: str, name: str, value) -> bool:
+        """Wert ans Gerät: lokal per DP, sonst über die Cloud. Danach sofort neu lesen."""
+        dev = self.devices[devId]
+        spec = dev["states"][name]
+        tuyaValue = value
+        if spec.get("scale") and isinstance(value, (int, float)) and not isinstance(value, bool):
+            tuyaValue = int(round(value * spec["scale"]))
+        try:
             if dev["mode"] == "local":
                 self.localDevice(devId).set(spec["code"], tuyaValue)
                 print("befehl lokal", devId, spec["code"], tuyaValue)
@@ -186,6 +204,49 @@ class TuyaService:
                 self.cloud.command(dev["tuya_id"], spec["code"], tuyaValue)
                 print("befehl cloud", devId, spec["code"], tuyaValue)
                 self.apply(devId, self.cloud.status(dev["tuya_id"]))
-        except (ValueError, LocalDeviceError, TuyaCloudError, OSError) as e:
+            return True
+        except (LocalDeviceError, TuyaCloudError, OSError) as e:
             self.local.pop(devId, None)
-            print("befehl fehlgeschlagen", "/".join(parts), value, e)
+            print("befehl fehlgeschlagen", devId, name, value, e)
+            return False
+
+    # ------------------------------------------------------------ Einstellungen
+
+    def settingChanged(self, devType: str, devId: str, name: str, value: str) -> None:
+        """tuya/<typ>/<id>/settings/<name>/set: das Backend hat den Wert schon gespeichert, hier nur übernehmen."""
+        dev = self.devices.get(devId)
+        if dev is None or dev["type"] != devType or name not in dev["settings"]:
+            return                    # tuyaId/connection gehören der Config
+        self.settingValues[(devId, name)] = value
+        print("einstellung", devId, name, value)
+        if dev["type"] == "dehumidifier":
+            self.controlDehumidifier(devId)
+
+    def settingInt(self, devId: str, name: str) -> int:
+        try:
+            return int(float(self.settingValues.get((devId, name)) or 0))
+        except ValueError:
+            return 0
+
+    def controlDehumidifier(self, devId: str) -> None:
+        """Hysterese: ein ab powerOnHumidity, aus ab powerOffHumidity. Aus, solange nicht on > off > 0.
+        Schaltet nur bei Erreichen der Grenzen; dazwischen bleibt, was in der App oder am Gerät gewählt wurde."""
+        if self.controlling:
+            return
+        on, off = self.settingInt(devId, "powerOnHumidity"), self.settingInt(devId, "powerOffHumidity")
+        humidity, power = self.last.get((devId, "humidity")), self.last.get((devId, "power"))
+        if not (on > off > 0) or humidity is None or power is None:
+            return
+        wanted = None
+        if humidity >= on and not power:
+            wanted = True
+        elif humidity <= off and power:
+            wanted = False
+        if wanted is None:
+            return
+        print("regelung %s: feuchte %s%%, ein ab %s, aus ab %s -> %s" % (devId, humidity, on, off, "an" if wanted else "aus"))
+        self.controlling = True
+        try:
+            self.setState(devId, "power", wanted)
+        finally:
+            self.controlling = False
