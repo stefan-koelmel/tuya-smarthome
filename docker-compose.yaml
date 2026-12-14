@@ -1,0 +1,17 @@
+services:
+  tuya:
+    container_name: tuya-smarthome   # nicht "tuya": so heißen der alte tuya- und der midea/tuya-Container
+    build: .
+    restart: always
+    logging:                      # Log begrenzen: 5 Dateien à 10 MB
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    volumes:
+      - .:/app:ro
+      - ../smarthome-pylib:/pylib:ro
+    env_file: .env                # Backend, MQTT, Influx und Tuya-Zugang
+    environment:
+      - TZ=Europe/Berlin
+      - PYTHONPATH=/pylib

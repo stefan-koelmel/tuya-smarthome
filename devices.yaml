@@ -1,0 +1,49 @@
+# Tuya-Geräte für tuya-smarthome.
+# Aus dieser Datei legt der Dienst beim Start das Objekt `tuya` und die Items im smarthome-backend an,
+# mit Settings und States, und hält sie aktuell. Zugangsdaten stehen NICHT hier, sondern in der .env.
+#
+# MQTT/Influx:  tuya/<type>/<id>/<state>   z. B. tuya/soil-sensor/wiese-vorne/temperature
+# Backend:      Item tuya.<id mit _>       z. B. tuya.wiese_vorne, State tuya.wiese_vorne.temperature
+#
+# Welche Geräte es gibt (Tuya-ID, Kategorie, gemeldete Codes):
+#   docker compose run --rm tuya python3 tools/list_devices.py
+#
+# Felder je Gerät:
+#   name     Anzeigename in der App
+#   id       Teil des Topics (sonst aus dem Namen: "Wiese vorne" -> wiese-vorne). Nicht mehr ändern,
+#            sonst entsteht ein neues Item
+#   type     soil-sensor | dehumidifier (States je Typ in lib_tuya_types.py)
+#   tuya_id  Geräte-ID bei Tuya. Leer = Item wird angelegt, aber nicht abgefragt
+#   mode     cloud (Standard) | local (Geräte am Strom, über das LAN; Befehle direkt ans Gerät)
+#   ip       nur local: Adresse im LAN (fest vergeben, siehe infra-wiki netzwerk/ip-plan.md)
+#   version  nur local: Tuya-Protokoll, Standard 3.3
+#   dps      nur local, optional: Code -> DP-Nummer, z. B. {switch: 1}. Sonst holt der Dienst sie aus der Cloud.
+#            Den local_key holt der Dienst aus der Cloud
+#   states   optional, weicht ein Gerät vom Typ ab: anderer Tuya-Code, Skalierung, zusätzlicher State,
+#            oder `name: null` zum Weglassen. Beispiel:
+#              states:
+#                temperature: {code: temp_current, scale: 10}
+#                light: {code: illumination, valueType: integer, valueUnit: lx}
+#   enabled  false = Gerät ganz auslassen
+
+defaults:
+  mode: cloud
+
+devices:
+  - name: Wiese vorne
+    id: wiese-vorne
+    type: soil-sensor
+    tuya_id: bf01a68ebdf8ba2d5ahfp2
+
+  - name: Rabatte vorne
+    id: rabatte
+    type: soil-sensor
+    tuya_id: bf3d74227d605f2474ytea
+
+  - name: Entfeuchter Hobbykeller
+    id: hobbykeller
+    type: dehumidifier
+    tuya_id: bf7aa2eb0bd2176fb5qd1w      # Qlima D720 Cube (Midea)
+    mode: local
+    ip: 172.16.30.161
+    version: 3.3
