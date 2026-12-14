@@ -11,8 +11,26 @@ from lib_tuya_local import LocalDevice, LocalDeviceError, convertCommand, tinytu
 from lib_tuya_to_backend import ensureObject, syncItems
 
 
-def normalize(value, scale: float = 0):
-    """Tuya-Wert für MQTT/Influx: bool -> 1/0, skalierte Zahlen geteilt (110 / 10 -> 11.0)."""
+def toNumber(value: str, valueType: str):
+    """Zahl oder Schalter, den die Cloud als Text liefert ("110", "true"). None, wenn es keine ist."""
+    text = value.strip()
+    if valueType == "boolean" and text.lower() in ("true", "false"):
+        return text.lower() == "true"
+    try:
+        number = float(text)
+        return int(number) if number.is_integer() else number
+    except (ValueError, OverflowError):
+        return None
+
+
+def normalize(value, scale: float = 0, valueType: str = ""):
+    """Tuya-Wert für MQTT/Influx: bool -> 1/0, skalierte Zahlen geteilt (110 / 10 -> 11.0).
+
+    Die Cloud liefert Zahlen manchmal als Text. Die müssen Zahlen werden, sonst bleibt der Wert unskaliert und
+    Influx legt das Feld als Text an (danach wird jede echte Zahl abgelehnt). Unlesbares ergibt None.
+    """
+    if isinstance(value, str) and valueType in ("integer", "float", "boolean"):
+        value = toNumber(value, valueType)
     if isinstance(value, bool):
         return 1 if value else 0
     if scale and isinstance(value, (int, float)):
@@ -141,7 +159,12 @@ class TuyaService:
                     self.unknown.add((devId, code))
                     print("nicht zugeordnet: %s %s=%r (in devices.yaml unter states eintragen)" % (devId, code, value))
                 continue
-            self.publish(dev, name, normalize(value, dev["states"][name].get("scale", 0)))
+            spec = dev["states"][name]
+            result = normalize(value, spec.get("scale", 0), spec.get("valueType", ""))
+            if result is None:
+                print("wert unlesbar: %s %s=%r" % (devId, code, value))
+                continue
+            self.publish(dev, name, result)
 
     def publish(self, dev: dict, name: str, value) -> None:
         """Wert senden, wenn er sich geändert hat: MQTT tuya/<typ>/<id>/<state> + Influx, dazu State im Backend."""
@@ -149,7 +172,10 @@ class TuyaService:
             return
         self.last[(dev["id"], name)] = value
         # Measurement mit Punkten, SendData macht daraus das MQTT-Topic mit /
-        self.send.sendSingle(SendData(".".join([config.topic, dev["type"], dev["id"], name]), value))
+        try:
+            self.send.sendSingle(SendData(".".join([config.topic, dev["type"], dev["id"], name]), value))
+        except Exception as e:      # z. B. Influx nicht erreichbar oder anderer Feldtyp: Dienst läuft weiter
+            print("senden fehlgeschlagen", dev["id"], name, value, e)
         item = self.items.get(dev["id"])
         state = item.state(name) if item else None
         if state is None:
