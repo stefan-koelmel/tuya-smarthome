@@ -95,6 +95,13 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(normalize(110, 10), 11.0)
         self.assertEqual(normalize("dry", 10), "dry")
 
+    def test_normalize_text_from_cloud(self):
+        self.assertEqual(normalize("110", 10, "float"), 11.0)
+        self.assertIs(type(normalize("16", 0, "integer")), int)
+        self.assertEqual(normalize("true", 0, "boolean"), 1)
+        self.assertEqual(normalize("middle", 0, "string"), "middle")
+        self.assertIsNone(normalize("", 10, "float"))
+
 
 class FakeBackend:
     """Backend im Speicher, gleiche Aufrufe wie BackendClient."""
@@ -276,6 +283,18 @@ LOCAL_DEVICES = {"devices": [
     {"name": "Entfeuchter Hobbykeller", "id": "hobbykeller", "type": "dehumidifier", "tuya_id": "bf9",
      "mode": "local", "ip": "172.16.30.161"},
 ]}
+
+
+class SendErrorTest(unittest.TestCase):
+    def test_send_error_does_not_stop_service(self):
+        class BrokenSend:
+            def sendSingle(self, data):
+                raise RuntimeError("field type conflict")
+
+        service = TuyaService([], None, None)
+        service.send = BrokenSend()
+        service.publish({"id": "wiese-vorne", "type": "soil-sensor"}, "temperature", 11.0)
+        self.assertEqual(service.last[("wiese-vorne", "temperature")], 11.0)
 
 
 class LocalTest(unittest.TestCase):
